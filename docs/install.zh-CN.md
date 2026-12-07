@@ -1,6 +1,6 @@
 # 安装与配置 nodecli
 
-[README](../README.zh-CN.md) · [English](install.md)
+[README](../README.md#简体中文) · [English](install.md)
 
 在运行 `nodecli` 的机器上安装。使用 Python 3.11 或更高版本，把克隆或解压后的仓库放在固定目录，启动器会引用这个位置。
 
