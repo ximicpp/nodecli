@@ -21,7 +21,8 @@ class LocalFiles:
 
     def temporary(self, destination):
         path = Path(destination)
-        return str(path.with_name('.' + path.name + '.execution-' + uuid.uuid4().hex + '.tmp'))
+        # Keep staging paths short even when the final filename is long.
+        return str(path.with_name('.execution-' + uuid.uuid4().hex + '.tmp'))
 
     def publish(self, temporary, destination, overwrite):
         if overwrite:
@@ -96,7 +97,7 @@ def file_digest(files, path):
     return count, digest.hexdigest()
 
 
-def atomic_write(files, destination, chunks, overwrite=False, expected_sha256=None):
+def atomic_write(files, destination, chunks, overwrite=False, expected_sha256=None, *, mode=None):
     """Stage in the destination directory, read back, then publish atomically."""
     previous = optional_stat(files, destination)
     if previous is not None:
@@ -108,8 +109,9 @@ def atomic_write(files, destination, chunks, overwrite=False, expected_sha256=No
     digest, count = hashlib.sha256(), 0
     try:
         with files.open(temporary, 'xb') as output:
-            # Private staging files; preserve an existing POSIX mode on publication.
-            files.chmod(temporary, stat.S_IMODE(previous.st_mode) if previous else 0o600)
+            if mode is None:
+                mode = stat.S_IMODE(previous.st_mode) if previous else 0o600
+            files.chmod(temporary, mode)
             for chunk in chunks:
                 output.write(chunk)
                 count += len(chunk)

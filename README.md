@@ -9,6 +9,6 @@ Run development commands on local and SSH-connected machines with one CLI. A pro
 From a project with a [`.nodes.toml` binding](project.example.toml), use the default node or select one for a single command.
 
 ```sh
-nodecli program git status
-nodecli program --node mac-node git status
+nodecli git status
+nodecli --node mac-node git status
 ```
