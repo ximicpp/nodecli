@@ -19,17 +19,13 @@ nodecli git status
 nodecli --node mac-node git status
 ```
 
-### LLM Prompt
+### Prompt Examples
 
-Add this snippet to `AGENTS.md`, `CLAUDE.md`, or your coding agent's instructions:
+Once set up, just tell your local coding LLM which machines to use—no SSH commands or remote paths needed:
 
-```text
-Use `nodecli` to work transparently across local and remote nodes.
-- Node & context: Select node by explicit request -> `.nodes.toml` default -> unique platform -> `local` (ask if ambiguous). Before remote work or entering a deeper directory, run `nodecli --json context --instructions` with the same `--node`/`--cwd` to verify node, mapped `cwd`, and target `AGENTS.md`.
-- Local vs remote: Use local tools on `local`. Use `nodecli` for all remote commands, Git, builds, tests, and file operations (`read`, `write`, `copy`, `hash`); files are not shared across machines.
-- Commands: Prefer `nodecli --json --compact [--node <node>] -- <program> <args...>`. Put pipes, redirects, or shell built-ins in `nodecli --json --compact run [--node <node>] --command '...'` using target shell syntax. Pass multiline input via a local UTF-8 file with `--stdin-file`.
-- Verification & long jobs: Check exit status, `node`, `cwd`, `status`, `exit_code`, and `stderr`. For jobs over 120s, use `start` -> `job --job-id <id>` (follow offsets until `has_more=false`) -> `cancel` (require `cancelled_verified=true`). On timeout or `unknown`, inspect the `job_id` before retrying.
-```
+- `"Run the tests on Linux and Mac, and summarize any platform-specific failures."`
+- `"Build the release binary on Windows and copy the output back locally."`
+- `"Check the logs on linux-node, fix the failing test, and re-run it there."`
 
 ---
 
@@ -50,14 +46,10 @@ nodecli git status
 nodecli --node mac-node git status
 ```
 
-### 给 LLM 的调用提示
+### 给本地 LLM 的常用提示词
 
-将以下提示词加入 `AGENTS.md`、`CLAUDE.md` 或编码助手的系统指令中：
+配置完成后，直接在本地像平常一样对编码 LLM 说话即可，无需写 SSH 命令或远端路径：
 
-```text
-使用 `nodecli` 透明调用本机与远端节点。
-- 选机与上下文：按「用户明确指定 → `.nodes.toml` 默认节点 → 唯一平台匹配 → `local`」选机，有歧义先确认。执行远端操作或进入更深目录前，先用相同的 `--node`/`--cwd` 运行 `nodecli --json context --instructions`，核对节点、映射后的 `cwd` 及目标机 `AGENTS.md`。
-- 本机与远端分工：本机直接用本地工具；远端命令、搜索、Git、构建、测试及文件读写（`read`/`write`/`copy`/`hash`）均走 `nodecli`，文件不跨机共享。
-- 命令调用：优先用 `nodecli --json --compact [--node <节点>] -- <程序> <参数...>`；管道、重定向或 Shell 内置命令放进 `nodecli --json --compact run [--node <节点>] --command '...'`（按目标 Shell 语法）；多行复杂输入写到本机 UTF-8 文件并配 `--stdin-file`。
-- 结果校验与长任务：核对退出码及返回的 `node`、`cwd`、`status`、`exit_code` 与 `stderr`。超过 120 秒的任务用 `start` → `job --job-id <id>`（按 offset 翻页读完）→ `cancel`（以 `cancelled_verified=true` 为准）；超时或 `unknown` 先查原 `job_id`，不盲目重提。
-```
+- 「在 Linux 和 Mac 上进行测试，汇总各平台的报错差异。」
+- 「在 Windows 上编译发布版，并把产物传回本机。」
+- 「到 `linux-node` 上排查日志并修复失败的用例，修完后在远端重跑验证。」
