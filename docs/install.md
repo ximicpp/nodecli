@@ -60,4 +60,4 @@ Fill in the target's address, account, home directory, working directory, and ab
 
 Add the node's real project path to `.nodes.toml` using [project.example.toml](../project.example.toml). Run `nodecli probe --nodes linux-node` and `nodecli --node linux-node git status`, replacing `linux-node` with your configured node ID. Set `node` in `.nodes.toml` to that ID if it should become the project's default.
 
-For a coding agent handoff or Mac relay setup, see the [setup prompt (Chinese)](../多节点开发配置提示词.md).
+For a coding agent handoff or Mac relay setup, see the [multi-node setup prompt](../multi-node-setup-prompt.md).
