@@ -89,7 +89,7 @@ def compact_result(result, action):
                'supervisor_pid', 'cancelled_verified', 'stdout_next_offset', 'stderr_next_offset',
                'stdout_has_more', 'stderr_has_more', 'job_directory', 'truncated', 'logs_capped',
                'transport', 'shell', 'elapsed_s', 'timed_out'}
-    if (action not in ('program', 'run', 'run_program', 'run_command')
+    if (action not in ('program', 'run')
             or not {'node', 'cwd', 'status', 'exit_code', 'stdout'} <= result.keys()
             or result.keys() - routine or result.get('cancel_requested')
             or result.get('status') != 'completed' or result.get('exit_code') != 0
@@ -123,8 +123,8 @@ def native_arguments(tokens, commands):
         return ['--help']
     if tokens[0] in commands or tokens[0] in ('-h','--help'):
         return tokens
-    value_options={'--node','--cwd','--project','--timeout','--env','--env-file',
-                   '--argv-json','--argv-file','--request-id','--stdin-file'}
+    value_options={'--node','--cwd','--project','--timeout','--env',
+                   '--request-id','--stdin-file'}
     flags={'--json','--compact','--stdin'}
     position=0
     while position<len(tokens):
@@ -144,11 +144,11 @@ def native_arguments(tokens, commands):
     return ['program',*tokens]
 
 
-def main(argv=None, native=False):
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
         'nodecli --node mac -- python demo.py; nodecli --json --node linux -- ls -lah. '
         'Commands run on the target OS; use run --command for shell syntax.'))
-    parser.add_argument('--json', action='store_true', help='Structured result (default for node_tool.py)')
+    parser.add_argument('--json', action='store_true', help='Return structured JSON result')
     parser.add_argument('--compact', action='store_true', help='Compact JSON for successful program and run results')
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("nodes")
@@ -164,17 +164,6 @@ def main(argv=None, native=False):
     probe = commands.add_parser('probe', parents=[project])
     probe.add_argument('--nodes', nargs='+')
     probe.add_argument('--paths-file', help='UTF-8 JSON map of node IDs to disk paths')
-    bootstrap = commands.add_parser('bootstrap-python', help='Install the control Python on a Windows SSH node')
-    bootstrap.add_argument('--node', required=True)
-    bootstrap.add_argument('--installer', required=True, help='Remote path to a verified CPython Windows installer')
-    bootstrap.add_argument('--expected-sha256', required=True, help='Expected installer SHA-256')
-    bootstrap.add_argument('--install-dir', required=True, help='Remote path for the per-user Python installation')
-    bootstrap.add_argument('--wheel', required=True, help='Remote path to the pywin32 wheel for the selected Python')
-    bootstrap.add_argument('--wheel-sha256', required=True, help='Expected pywin32 wheel SHA-256')
-    call = commands.add_parser('call', parents=[project], help='Invoke the same API with a UTF-8 JSON {tool,arguments} request')
-    request = call.add_mutually_exclusive_group(required=True)
-    request.add_argument('--input', help='JSON request file; avoids native shell quoting')
-    request.add_argument('--stdin', action='store_true', help='Read a JSON request from stdin; provide piped input')
     run = commands.add_parser("run", parents=[selection, project])
     run.add_argument("--command", required=True)
     run.add_argument("--cwd")
@@ -187,7 +176,6 @@ def main(argv=None, native=False):
         command = commands.add_parser(name, parents=[selection, project])
         command.add_argument('--cwd')
         command.add_argument('--env', default='{}')
-        command.add_argument('--env-file')
         program_input = command.add_mutually_exclusive_group()
         program_input.add_argument('--stdin', action='store_true')
         program_input.add_argument('--stdin-file', help='Read UTF-8 program stdin from a local file')
@@ -195,10 +183,7 @@ def main(argv=None, native=False):
             command.add_argument('--command')
             command.add_argument('--request-id')
         else: command.add_argument('--timeout', type=float, default=60)
-        argv_source = command.add_mutually_exclusive_group()
-        argv_source.add_argument('--argv-json')
-        argv_source.add_argument('--argv-file')
-        command.add_argument('argv', nargs=argparse.REMAINDER, help='Native argv after --; JSON remains available for complex quoting')
+        command.add_argument('argv', nargs=argparse.REMAINDER, help='Program and arguments; prefix with -- if ambiguous')
     read = commands.add_parser('read', parents=[selection, project])
     read.add_argument('--cwd')
     read.add_argument('--path', required=True)
@@ -243,8 +228,7 @@ def main(argv=None, native=False):
     prefix = []
     while tokens and tokens[0] in ('--json', '--compact'):
         prefix.append(tokens.pop(0))
-    if native:
-        tokens = native_arguments(tokens, commands.choices)
+    tokens = native_arguments(tokens, commands.choices)
     args = parser.parse_args(prefix + tokens)
     if args.action == "secret-set":
         save_secret(args.name, os.environ.get(args.from_env, ""))
@@ -260,21 +244,6 @@ def main(argv=None, native=False):
     elif args.action == 'probe':
         paths = json.loads(Path(args.paths_file).read_text(encoding='utf-8-sig')) if args.paths_file else None
         result = execute('probe_nodes',{'nodes':args.nodes,'paths':paths})
-    elif args.action == 'bootstrap-python':
-        with api.session():
-            result = api.bootstrap_windows_python(args.node, args.installer, args.expected_sha256,
-                                                  args.install_dir, args.wheel, args.wheel_sha256)
-    elif args.action == 'call':
-        raw_request = sys.stdin.read() if args.stdin else Path(args.input).read_text(encoding='utf-8-sig')
-        if not raw_request.strip().lstrip('\ufeff').strip():
-            source = 'stdin' if args.stdin else 'request file'
-            raise json.JSONDecodeError('Empty JSON request from ' + source + '; pipe a JSON request to nodecli call --stdin or use nodecli call --input request.json', raw_request, 0)
-        request = json.loads(raw_request.lstrip('\ufeff'))
-        allowed = {'list_nodes','doctor','probe_nodes','run_command','run_program','read_file','write_file',
-                   'transfer_file','file_hash','start_job','get_job','cancel_job','list_jobs','context'}
-        name, arguments = request['tool'], request.get('arguments',{})
-        if name not in allowed: raise ValueError('Unknown public tool: ' + str(name))
-        result = execute(name,arguments)
     elif args.action == 'run':
         if args.stdin_file:
             with Path(args.stdin_file).open('r', encoding='utf-8', newline='') as source: data = source.read()
@@ -282,15 +251,8 @@ def main(argv=None, native=False):
         result = execute('run_command',dict(node=args.node,command=args.command,cwd=args.cwd,env=json.loads(args.env),
                         stdin=data,timeout_s=args.timeout))
     elif args.action in ('program','start'):
-        if args.argv and (args.argv_file or args.argv_json):
-            raise ValueError('Use either native argv after -- or a JSON argv source')
-        if args.argv:
-            arguments = args.argv[1:] if args.argv[0]=='--' else args.argv
-        elif args.argv_file:
-            arguments = json.loads(Path(args.argv_file).read_text(encoding='utf-8-sig'))
-        else:
-            arguments = json.loads(args.argv_json) if args.argv_json else None
-        environment = json.loads(Path(args.env_file).read_text(encoding='utf-8-sig')) if args.env_file else json.loads(args.env)
+        arguments = (args.argv[1:] if args.argv[0] == '--' else args.argv) if args.argv else None
+        environment = json.loads(args.env)
         if args.stdin_file:
             with Path(args.stdin_file).open('r', encoding='utf-8', newline='') as source: data = source.read()
         else: data = sys.stdin.read() if args.stdin else ''
@@ -311,19 +273,18 @@ def main(argv=None, native=False):
     elif args.action == 'job': result = execute('get_job',dict(node=args.node,job_id=args.job_id,stdout_offset=args.stdout_offset,stderr_offset=args.stderr_offset,max_bytes=args.max_bytes))
     elif args.action == 'cancel': result = execute('cancel_job',dict(node=args.node,job_id=args.job_id))
     elif args.action == 'jobs': result = execute('list_jobs',dict(node=args.node,limit=args.limit))
-    render_result(result, name if args.action == 'call' else args.action,
-                  args.json or args.compact or not native, args.compact)
-    if native and args.action in ('program','run') and result.get('status') == 'completed':
+    render_result(result, args.action, args.json or args.compact, args.compact)
+    if args.action in ('program','run') and result.get('status') == 'completed':
         return result.get('exit_code') if isinstance(result.get('exit_code'), int) else 1
     return result_exit_code(result)
 
 
-def entrypoint(native=False):
+def entrypoint():
     sys.stdout.reconfigure(encoding="utf-8", newline='')
     sys.stderr.reconfigure(encoding='utf-8', newline='')
     sys.stdin.reconfigure(encoding='utf-8', newline='')
     try:
-        return main(native=native)
+        return main()
     except KeyboardInterrupt:
         print('Interrupted; an active remote job may continue. Use nodecli jobs/job/cancel to inspect it.', file=sys.stderr)
         return 130

@@ -19,7 +19,7 @@ def launcher_payload(interpreter, state, windows):
         'sys.argv[0] = "nodecli"\n'
         f'sys.path.insert(0, {str(ROOT)!a})\n'
         'from node_tool import entrypoint\n'
-        'raise SystemExit(entrypoint(native=True))\n'
+        'raise SystemExit(entrypoint())\n'
     )
     if not windows:
         command = f'exec {shlex.quote(str(interpreter))} -c {shlex.quote(source)} "$@"\n'

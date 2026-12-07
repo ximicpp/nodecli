@@ -1,11 +1,10 @@
-"""Shared local-process / SSH execution and file operations for CLI and MCP."""
+"""Shared local-process / SSH execution and file operations for nodecli."""
 
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 import base64
 from concurrent.futures import ThreadPoolExecutor
-import datetime
 import hashlib
 import json
 import ntpath
@@ -540,38 +539,6 @@ class ExecutionNodes:
         default = 'python' if node['platform'] == 'windows' else 'python3'
         return node.get('programs', {}).get('python', sys.executable if node['transport'] == 'local' else default)
 
-    def bootstrap_windows_python(self, node, installer, installer_sha256, install_dir, wheel, wheel_sha256):
-        """Provision the Windows job supervisor prerequisites before it can start."""
-        target = self._node(node)
-        if target['transport'] != 'ssh' or target['platform'] != 'windows':
-            raise ValueError('Python bootstrap requires a Windows SSH node')
-        directory = self._path(target, '.')
-        installer = self._path(target, installer)
-        wheel = self._path(target, wheel)
-        install_dir = self._path(target, install_dir)
-        for path, expected in ((installer, installer_sha256), (wheel, wheel_sha256)):
-            if self.file_hash(node, path)['sha256'] != expected.lower():
-                raise ValueError('SHA-256 verification failed for ' + path)
-        python = posixpath.join(install_dir, 'python.exe')
-        with self._filesystem(target) as files:
-            existing_python = optional_stat(files, python) is not None
-        if not existing_python:
-            result = self._execute_argv(target, [
-                installer, '/quiet', 'InstallAllUsers=0', 'Include_launcher=0', 'Include_test=0',
-                'PrependPath=1', 'TargetDir=' + install_dir.replace('/', '\\'),
-            ], directory, timeout_s=120)
-            if result['status'] != 'completed' or result['exit_code'] != 0:
-                return result
-        result = self._execute_argv(target, [
-            python, '-m', 'pip', 'install', '--no-index', '--no-deps', wheel,
-        ], directory, timeout_s=120)
-        if result['status'] == 'completed' and result['exit_code'] == 0:
-            check = self._execute_argv(target, [python, '-c', 'import win32job,sys; print(sys.version.split()[0])'],
-                                       directory, timeout_s=20)
-            check['python'] = python
-            return check
-        return result
-
     def _job_paths(self, node, job_id):
         if not re.fullmatch(r'[a-f0-9]{32}', job_id):
             raise ValueError('job_id must be 32 lowercase hexadecimal characters')
@@ -776,7 +743,7 @@ class ExecutionNodes:
         return {'node': target['name'], 'jobs': sorted(records, key=lambda x:x.get('created_at',0), reverse=True)[:limit],
                 'availability': 'cached controller index; get_job checks current remote state'}
 
-    def _wait_job(self, target, job, timeout_s, cancel_event=None):
+    def _wait_job(self, target, job, timeout_s):
         if job['status'] not in ('starting','running'):
             return job if job['status'] in ('unknown', 'failed') else self.get_job(target['name'],job['job_id'])
         _, directory, _, _ = self._job_paths(target, job['job_id'])
@@ -787,9 +754,6 @@ class ExecutionNodes:
                     result = self._read_job(files, target, directory, include_output=False)
                     if result['status'] not in ('starting','running'):
                         result = self._read_job(files, target, directory)
-                        break
-                    if cancel_event is not None and cancel_event.is_set():
-                        result = self._cancel_with_files(files, target, directory)
                         break
                     if time.monotonic() >= deadline:
                         if target['transport'] == 'local':
@@ -808,17 +772,12 @@ class ExecutionNodes:
         self._save_index(result)
         return result
 
-    def _run_job(self, node, command=None, argv=None, cwd=None, env=None, stdin='', timeout_s=60, cancel_event=None):
+    def _run_job(self, node, command=None, argv=None, cwd=None, env=None, stdin='', timeout_s=60):
         if not 0 < timeout_s <= 120: raise ValueError('timeout_s must be greater than zero and at most 120')
         target = self._node(node)
         started = time.monotonic()
-        if cancel_event is not None and cancel_event.is_set():
-            return {'node': target['name'], 'status': 'cancelled', 'phase': 'not_started', 'cancelled_verified': True,
-                    'exit_code': None, 'stdout': '', 'stderr': '', 'timed_out': False, 'truncated': False}
         job = self.start_job(target['name'], command, argv, cwd, env, stdin)
-        result = self._wait_job(target, job, timeout_s, cancel_event)
-        if cancel_event is not None and cancel_event.is_set() and result['status'] == 'unknown':
-            result = self.cancel_job(target['name'], job['job_id'])
+        result = self._wait_job(target, job, timeout_s)
         result.update(transport=target['transport'], shell=target['shell'], elapsed_s=round(time.monotonic()-started,3))
         result.setdefault('stdout','')
         result.setdefault('stderr','')
@@ -827,12 +786,12 @@ class ExecutionNodes:
         result.setdefault('exit_code',None)
         return result
 
-    def run_command(self, node, command, cwd=None, env=None, stdin='', timeout_s=60, cancel_event=None):
+    def run_command(self, node, command, cwd=None, env=None, stdin='', timeout_s=60):
         if not command: raise ValueError('command cannot be empty')
-        return self._run_job(node, command=command, cwd=cwd, env=env, stdin=stdin, timeout_s=timeout_s, cancel_event=cancel_event)
+        return self._run_job(node, command=command, cwd=cwd, env=env, stdin=stdin, timeout_s=timeout_s)
 
-    def run_program(self, node, argv, cwd=None, env=None, stdin='', timeout_s=60, cancel_event=None):
-        return self._run_job(node, argv=argv, cwd=cwd, env=env, stdin=stdin, timeout_s=timeout_s, cancel_event=cancel_event)
+    def run_program(self, node, argv, cwd=None, env=None, stdin='', timeout_s=60):
+        return self._run_job(node, argv=argv, cwd=cwd, env=env, stdin=stdin, timeout_s=timeout_s)
 
     def probe_nodes(self, nodes=None, paths=None):
         names = nodes if nodes is not None else list(self._registry()['nodes'])

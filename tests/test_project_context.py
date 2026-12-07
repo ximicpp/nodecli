@@ -263,10 +263,13 @@ local="."
         )
 
     def test_native_argv_after_separator(self):
-        p = self.run_cli(["program", "--node", "local", "--", sys.executable,
+        p = self.run_cli(["--json", "program", "--node", "local", "--", sys.executable,
                           "-c", 'print("native argv")'])
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertEqual(json.loads(p.stdout)['stdout'].strip(),'native argv')
+        raw = self.run_cli(["--node", "local", "--", sys.executable, "-c", 'print("native argv")'])
+        self.assertEqual(raw.returncode, 0, raw.stderr)
+        self.assertEqual(raw.stdout.strip(), 'native argv')
 
     def test_cli_invocation_uses_same_mapping_for_program_and_file(self):
         project = str(self.profile)
@@ -339,10 +342,9 @@ local="."
             invoke(self.api,'get_job',{'node':'mac','job_id':job_id},str(self.profile))
         self.assertEqual(get.call_args.kwargs['node'],'mac')
 
-    def test_json_call_preserves_nonzero_exit_status(self):
-        request = json.dumps({'tool':'run_program','arguments':{'node':'local','argv':[sys.executable,'-c','raise SystemExit(7)']}})
-        p = self.run_cli(["call", "--stdin"], input=request)
-        self.assertEqual(p.returncode, 1, p.stderr)
+    def test_json_program_preserves_nonzero_exit_status(self):
+        p = self.run_cli(["--json", "--node", "local", "--", sys.executable, "-c", "raise SystemExit(7)"])
+        self.assertEqual(p.returncode, 7, p.stderr)
         self.assertEqual(json.loads(p.stdout)['exit_code'], 7)
 
     def test_unreachable_probe_and_failed_json_call_are_cli_failures(self):
@@ -394,6 +396,16 @@ local="."
         with patch.object(self.api,'_ssh_connect',connect), ThreadPoolExecutor(max_workers=2)as pool:
             clients=list(pool.map(read,range(2)))
         self.assertIsNot(clients[0],clients[1])
+
+    def test_probe_local_returns_core_environment_and_configured_programs(self):
+        report = self.api.probe_nodes(['local'])
+        node = report['nodes'][0]
+        self.assertTrue(node['reachable'])
+        self.assertEqual(node['node'], 'local')
+        self.assertEqual(set(node['programs']), {'python'})
+        self.assertTrue(node['programs']['python']['available'])
+        self.assertTrue(node['disks'])
+        self.assertNotIn('memory', node)
 
     def test_probe_local_with_missing_python_reports_unreachable(self):
         config = self.root / 'broken_local.toml'

@@ -12,10 +12,10 @@ from node_tool import main
 
 
 class TerminalCLITests(unittest.TestCase):
-    def run_cli(self, arguments, result, native=True):
+    def run_cli(self, arguments, result):
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch('node_tool.invoke', return_value=result) as invoke, contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = main(arguments, native=native)
+            code = main(arguments)
         return code, stdout.getvalue(), stderr.getvalue(), invoke
 
     def test_implicit_program_preserves_argv(self):
@@ -91,10 +91,10 @@ class TerminalCLITests(unittest.TestCase):
         code, output, error, _=self.run_cli(['--node','local','--','python','demo.py'],value)
         self.assertEqual((code,output,error),(7,'','failed\r\n'))
 
-    def test_original_json_entry_remains_compatible(self):
+    def test_json_program_preserves_exit_code_and_json_output(self):
         value={'status':'completed','exit_code':7,'stdout':'','stderr':'failed'}
-        code, output, error, _=self.run_cli(['program','--node','local','--','python','demo.py'],value,native=False)
-        self.assertEqual(code,1)
+        code, output, error, _=self.run_cli(['--json','program','--node','local','--','python','demo.py'],value)
+        self.assertEqual(code,7)
         self.assertEqual(json.loads(output),value)
         self.assertEqual(error,'')
 
@@ -173,19 +173,6 @@ class TerminalCLITests(unittest.TestCase):
                          ['start','--node','mac','--stdin-file',str(path),'--','python','-']):
                 _,_,_,call=self.run_cli(args,{'status':'completed','exit_code':0})
                 self.assertEqual(call.call_args.args[2]['stdin'],script)
-
-    def test_empty_call_input_has_actionable_json_error(self):
-        with patch('sys.stdin',io.StringIO(' \n')):
-            with self.assertRaises(json.JSONDecodeError) as error:
-                main(['call','--stdin'],native=True)
-        self.assertIn('Empty JSON request from stdin',str(error.exception))
-        self.assertIn('call --input request.json',str(error.exception))
-
-    def test_call_stdin_accepts_bom_and_valid_request(self):
-        with patch('sys.stdin',io.StringIO('\ufeff'+json.dumps({'tool':'run_program','arguments':{'argv':['python','-V']}}))):
-            _,_,_,call=self.run_cli(['--compact','call','--stdin'],{'status':'completed','exit_code':0})
-        self.assertEqual(call.call_args.args[1],'run_program')
-        self.assertEqual(call.call_args.args[2]['argv'],['python','-V'])
 
     def test_write_content_file_preserves_crlf_and_bom(self):
         payload='\ufeffline1\r\nline2\r\n'

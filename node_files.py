@@ -1,6 +1,5 @@
 """Atomic, verified file publication on local filesystems and OpenSSH SFTP."""
 
-from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path

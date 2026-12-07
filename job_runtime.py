@@ -14,10 +14,8 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import uuid
 
-OUTPUT_LIMIT = 65536
 LOG_LIMIT = 8 * 1024 * 1024
 
 
@@ -107,35 +105,6 @@ def group_has_live_processes(group):
     output = subprocess.check_output(['/bin/ps','-axo','pgid=,stat='],timeout=3).decode()
     return any(int(parts[0])==group and not parts[1].startswith(('Z','X'))
                for parts in (line.split()for line in output.splitlines()) if len(parts)>=2)
-
-
-def _read_utf8_page(stream, offset, max_bytes):
-    stream.seek(offset)
-    data = stream.read(max_bytes + 4)
-    end = min(max_bytes, len(data))
-    while end < min(max_bytes + 3, len(data)) and (data[end] & 0xC0) == 0x80:
-        end += 1
-    chunk = data[:end]
-    return chunk.decode('utf-8', errors='replace'), offset + len(chunk), len(data) > end
-
-
-def status(directory, stdout_offset=0, stderr_offset=0, max_bytes=OUTPUT_LIMIT):
-    result = state(directory)
-    for name, offset in (('stdout', stdout_offset), ('stderr', stderr_offset)):
-        path = directory / (name + '.log')
-        try:
-            with open(path, 'rb') as source:
-                text, next_offset, has_more = _read_utf8_page(source, offset, max_bytes)
-        except FileNotFoundError:
-            text, next_offset, has_more = '', offset, False
-        result[name] = text
-        result[name + '_next_offset'] = next_offset
-        result[name + '_has_more'] = has_more
-    result['logs_capped'] = any(result.get(n + '_bytes', 0) > LOG_LIMIT for n in ('stdout', 'stderr'))
-    result['truncated'] = result['logs_capped'] or any(
-        result.get(n + '_has_more', False) or off > 0
-        for n, off in (('stdout', stdout_offset), ('stderr', stderr_offset)))
-    return result
 
 
 def start(directory, windows_ssh=False):
@@ -303,35 +272,16 @@ def supervise(directory):
         (directory / 'spec.json').unlink(missing_ok=True)
 
 
-def cancel(directory):
-    current = state(directory)
-    if current['status'] not in ('starting', 'running'):
-        return status(directory)
-    (directory / 'cancel.request').touch(mode=0o600, exist_ok=True)
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        current = state(directory)
-        if current['status'] not in ('starting', 'running'):
-            return status(directory)
-        time.sleep(.05)
-    current = status(directory)
-    current.update(status='unknown', cancel_requested=True, cancelled_verified=False,
-                   message='Cancellation requested; actual process exit not yet verified', retryable=False)
-    return current
-
-
 if __name__ == '__main__':
     try:
         action, folder = sys.argv[1:3]
         directory = Path(folder).resolve()
         if action == 'supervise':
             supervise(directory)
+        elif action in ('start', 'start-windows-ssh'):
+            print(json.dumps(start(directory, windows_ssh=action == 'start-windows-ssh'), ensure_ascii=True))
         else:
-            if action in ('start', 'start-windows-ssh'):
-                result = start(directory, windows_ssh=action == 'start-windows-ssh')
-            else:
-                result = cancel(directory) if action == 'cancel' else status(directory)
-            print(json.dumps(result, ensure_ascii=True))
+            raise ValueError('Unsupported job_runtime action: ' + action)
     except Exception as exc:
         print(json.dumps({'error': type(exc).__name__, 'message': str(exc)}))
         raise SystemExit(1)

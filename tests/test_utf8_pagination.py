@@ -108,21 +108,17 @@ class UTF8PaginationTests(unittest.TestCase):
             (job_dir / 'stdout.log').write_bytes(payload)
             node = self.api._node('local')
             for limit in (1, 5):
-                for reader in (
-                    lambda off, lim: self.api._read_job(LocalFiles(), node, str(job_dir), stdout_offset=off, max_bytes=lim),
-                    lambda off, lim: job_runtime.status(job_dir, stdout_offset=off, max_bytes=lim),
-                ):
-                    offset, parts = 0, []
-                    while True:
-                        page = reader(offset, limit)
-                        self.assertNotIn('\ufffd', page['stdout'])
-                        parts.append(page['stdout'])
-                        if not page['stdout_has_more']:
-                            break
-                        self.assertGreater(page['stdout_next_offset'], offset)
-                        offset = page['stdout_next_offset']
-                    self.assertEqual(''.join(parts), text)
-                    self.assertEqual(page['stdout_next_offset'], len(payload))
+                offset, parts = 0, []
+                while True:
+                    page = self.api._read_job(LocalFiles(), node, str(job_dir), stdout_offset=offset, max_bytes=limit)
+                    self.assertNotIn('\ufffd', page['stdout'])
+                    parts.append(page['stdout'])
+                    if not page['stdout_has_more']:
+                        break
+                    self.assertGreater(page['stdout_next_offset'], offset)
+                    offset = page['stdout_next_offset']
+                self.assertEqual(''.join(parts), text)
+                self.assertEqual(page['stdout_next_offset'], len(payload))
 
             short = '你好'.encode('utf-8')
             (job_dir / 'state.json').write_text(
@@ -131,13 +127,10 @@ class UTF8PaginationTests(unittest.TestCase):
                 encoding='utf-8',
             )
             (job_dir / 'stdout.log').write_bytes(short)
-            for page in (
-                self.api._read_job(LocalFiles(), node, str(job_dir), stdout_offset=0, max_bytes=5),
-                job_runtime.status(job_dir, stdout_offset=0, max_bytes=5),
-            ):
-                self.assertEqual(page['stdout'], '你好')
-                self.assertFalse(page['stdout_has_more'])
-                self.assertFalse(page['truncated'])
+            page = self.api._read_job(LocalFiles(), node, str(job_dir), stdout_offset=0, max_bytes=5)
+            self.assertEqual(page['stdout'], '你好')
+            self.assertFalse(page['stdout_has_more'])
+            self.assertFalse(page['truncated'])
 
     def test_save_cleans_up_temp_file_on_failure(self):
         with TemporaryDirectory() as directory:

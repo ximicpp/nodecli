@@ -30,8 +30,8 @@ class LauncherInstallerTests(unittest.TestCase):
             venv.create(tool / '.venv', symlinks=os.name != 'nt')
             (tool / 'node_tool.py').write_text(
                 'import json, sys\n'
-                'def entrypoint(native=False):\n'
-                '    print(json.dumps([native, sys.argv[1:]]))\n'
+                'def entrypoint():\n'
+                '    print(json.dumps([sys.argv[0], sys.argv[1:]]))\n'
                 '    return 7\n',
                 encoding='utf-8',
             )
@@ -51,7 +51,7 @@ class LauncherInstallerTests(unittest.TestCase):
                 [str(launcher), *argv], cwd=fixture, capture_output=True, encoding='utf-8', timeout=15,
             )
             self.assertEqual(result.returncode, 7, result.stderr)
-            self.assertEqual(json.loads(result.stdout), [True, argv])
+            self.assertEqual(json.loads(result.stdout), ['nodecli', argv])
 
     @unittest.skipUnless(os.name == 'nt', 'exercises the Windows path-length boundary')
     def test_staging_does_not_extend_a_valid_long_path(self):
