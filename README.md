@@ -4,7 +4,7 @@
 
 ## English
 
-**Make remote Linux, macOS, and Windows machines feel local to your coding LLM.**
+**Transparent multi-node execution for coding LLMs—use remote Linux, macOS, and Windows machines just like local.**
 
 `nodecli` gives AI coding agents (Codex, Claude Code, Cursor, and other terminal-driven LLMs) one uniform interface across local and SSH-connected machines—with **zero remote daemons**. Drop a tiny [`.nodes.toml`](project.example.toml) into a project, and the LLM runs commands, edits files, checks logs, and reads target-side `AGENTS.md` instructions without manually crafting `ssh` commands, translating paths, or fighting nested shell quoting.
 
@@ -23,7 +23,7 @@ nodecli --node mac-node git status
 
 ## 简体中文
 
-**让远端 Linux、macOS 和 Windows 机器对编码 LLM 像本机一样透明。**
+**为编码 LLM 透明化处理本机与远端节点——像用本机一样直接使用远端 Linux、macOS 和 Windows 机器。**
 
 `nodecli` 为 AI 编码助手（Codex、Claude Code、Cursor 等终端驱动的 LLM）提供统一的多机执行层，且**远端零常驻进程**。只需在工程里放一份极简的 [`.nodes.toml`](project.example.toml)，LLM 就能用同一套命令在本机与多台 SSH 机器上执行构建、跑测试、读写文件、读取目标机 `AGENTS.md`——不再手动拼接 `ssh`、反复换算路径，也不再踩跨平台引号转义的坑。
 
