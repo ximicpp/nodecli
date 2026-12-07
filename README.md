@@ -25,7 +25,7 @@ Once set up, just tell your local coding LLM which machines to use—no SSH comm
 
 - `"Run the tests on Linux and Mac, and summarize any platform-specific failures."`
 - `"Build the release binary on Windows and copy the output back locally."`
-- `"Check the logs on linux-node, fix the failing test, and re-run it there."`
+- `"Check the logs on Linux, fix the failing test, and re-run it there."`
 
 ---
 
@@ -52,4 +52,4 @@ nodecli --node mac-node git status
 
 - 「在 Linux 和 Mac 上进行测试，汇总各平台的报错差异。」
 - 「在 Windows 上编译发布版，并把产物传回本机。」
-- 「到 `linux-node` 上排查日志并修复失败的用例，修完后在远端重跑验证。」
+- 「在 Linux 上排查日志并修复失败的用例，修完后在远端重跑验证。」
