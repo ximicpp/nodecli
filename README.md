@@ -35,7 +35,7 @@ Once set up, just tell your local coding LLM which machines to use—no SSH comm
 
 `nodecli` 为 AI 编码助手（Codex、Claude Code、Cursor 等终端驱动的 LLM）提供统一的多机执行层，且**远端零常驻进程**。只需在工程里放一份极简的 [`.nodes.toml`](project.example.toml)，LLM 就能用同一套命令在本机与多台 SSH 机器上执行构建、跑测试、读写文件、读取目标机 `AGENTS.md`——不再手动拼接 `ssh`、反复换算路径，也不再踩跨平台引号转义的坑。
 
-[安装与配置](docs/install.zh-CN.md) · [给 LLM 的一键配置提示词](多节点开发配置提示词.md)
+[安装与配置](docs/install.md#简体中文) · [给 LLM 的一键配置提示词](多节点开发配置提示词.md)
 
 ### 用法
 
