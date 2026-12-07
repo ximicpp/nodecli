@@ -1,0 +1,68 @@
+# Sample profiles. Keep only the nodes needed here and replace endpoints, users, and paths.
+default_node = "local"
+
+[nodes.local]
+transport = "local"
+platform = "windows"
+shell = "powershell"
+cwd = "."
+programs = { python = "C:/path/to/project/.venv/Scripts/python.exe" }
+description = "本机，直接执行 PowerShell；默认开发和编辑节点"
+aliases = ["本地", "本机"]
+tags = ["windows", "development"]
+
+[nodes.linux-node]
+transport = "ssh"
+platform = "linux"
+shell = "posix"
+cwd = "/home/example"
+home = "/home/example"
+programs = { python = "/usr/bin/python3", cpp = "/usr/bin/c++" }
+host = "linux.example.invalid"
+port = 22
+username = "example"
+identity_file = "~/.ssh/id_rsa"
+known_hosts = "~/.ssh/known_hosts"
+secret_name = "linux-node"
+secret_env = "EXECUTION_NODES_PASSPHRASE"
+description = "远端 Linux 执行节点；通过 SSH 执行，SFTP 传输文件"
+aliases = ["测试机"]
+pending_setup = true
+tags = ["linux", "python3", "git"]
+
+[nodes.windows-node]
+transport = "ssh"
+platform = "windows"
+shell = "powershell"
+host = "windows.example.invalid"
+port = 22
+username = "example"
+cwd = "C:/Users/example"
+home = "C:/Users/example"
+programs = { python = "C:/path/to/python.exe" }
+identity_file = "~/.ssh/id_ed25519_example_windows"
+known_hosts = "~/.ssh/known_hosts"
+secret_name = "windows-node"
+aliases = ["远端Windows", "远端 Windows"]
+tags = ["windows"]
+pending_setup = true
+
+
+[nodes.mac-node]
+transport = "ssh"
+platform = "macos"
+shell = "posix"
+host = "mac.example.invalid"
+port = 22
+username = "example"
+home = "/Users/example"
+cwd = "/Users/example"
+programs = { python = "/example/path/to/python3" }
+identity_file = "~/.ssh/id_ed25519_example_mac"
+known_hosts = "~/.ssh/known_hosts"
+secret_name = "mac-node"
+pending_setup = true
+
+# For an existing SSH relay, add both fields to the Mac profile:
+# jump_node = "linux-node"
+# proxy_command = ["/example/relay/python3", "/example/relay/ssh_socket_proxy.py", "/example/relay/mac-ssh.sock"]

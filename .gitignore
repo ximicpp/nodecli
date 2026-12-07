@@ -1,0 +1,9 @@
+.venv/
+.node-state/
+.ssh-test/
+__pycache__/
+*.py[cod]
+nodes.local.toml
+.nodes.toml
+.env
+.env.*

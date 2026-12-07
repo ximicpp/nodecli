@@ -1,0 +1,12 @@
+# Copy into a controller-side project's .nodes.toml and set its actual roots.
+node = "linux-node"
+
+[roots]
+linux-node = "/home/example/project"
+mac-node = "/Users/example/project"
+windows-node = "C:/Projects/example"
+local = "."
+
+# Optional executable aliases, only for program/start argv; shell commands use PATH.
+# [programs.linux-node]
+# python = ".venv/bin/python"
