@@ -1,8 +1,10 @@
 # nodecli
 
+[简体中文](README.zh-CN.md)
+
 Run development commands on local and SSH-connected machines with one CLI. A project can have a different directory on each machine and a default node for everyday commands.
 
-[Installation and setup (中文)](多节点开发配置提示词.md)
+[Installation and setup](docs/install.md)
 
 ## Usage
 
