@@ -74,6 +74,18 @@ pending_setup = true
         sftp.open.assert_called_once_with("/D:/Work Space/input.txt", "rb")
         sftp.posix_rename.assert_called_once_with("/D:/Work Space/temp.txt", "/D:/Work Space/input.txt")
 
+    def test_sftp_staging_uses_short_temp_name_in_target_directory(self):
+        long_name = "runner-" + ("a" * 64) + ".py"
+        win_temp = SFTPFiles(Mock(), windows=True).temporary("D:\\Work Space\\jobs\\" + long_name)
+        self.assertTrue(win_temp.startswith("D:/Work Space/jobs/.execution-"), win_temp)
+        self.assertTrue(win_temp.endswith(".tmp"), win_temp)
+        self.assertNotIn(long_name, win_temp)
+
+        posix_temp = SFTPFiles(Mock(), windows=False).temporary("/srv/project/jobs/" + long_name)
+        self.assertTrue(posix_temp.startswith("/srv/project/jobs/.execution-"), posix_temp)
+        self.assertTrue(posix_temp.endswith(".tmp"), posix_temp)
+        self.assertNotIn(long_name, posix_temp)
+
     @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
     def test_control_command_preserves_native_argv_streams_and_exit_status(self):
         data = "你好".encode("utf-8")

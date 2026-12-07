@@ -25,7 +25,16 @@ def launcher_payload(interpreter, state, windows):
         command = f'exec {shlex.quote(str(interpreter))} -c {shlex.quote(source)} "$@"\n'
         return ('#!/bin/sh\n' + command).encode('utf-8')
 
-    from pip._vendor.distlib.scripts import ScriptMaker
+    try:
+        from distlib.scripts import ScriptMaker
+    except ModuleNotFoundError:
+        try:
+            from pip._vendor.distlib.scripts import ScriptMaker
+        except ModuleNotFoundError as exc:
+            raise RuntimeError(
+                'Building the Windows launcher requires pip (for example from python -m venv .venv) '
+                'or the distlib package in the active Python environment'
+            ) from exc
 
     # A console executable preserves native Windows arguments without cmd.exe.
     stage = state/('launcher-'+uuid.uuid4().hex)

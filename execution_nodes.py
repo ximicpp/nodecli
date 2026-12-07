@@ -176,8 +176,8 @@ class ExecutionNodes:
 
     def _registry(self):
         if self._registry_cache is None:
-            with self.config.open("rb") as source:
-                self._registry_cache = tomllib.load(source)
+            # Windows PowerShell 5.1 Set-Content -Encoding UTF8 writes a BOM.
+            self._registry_cache = tomllib.loads(self.config.read_text(encoding="utf-8-sig"))
         return self._registry_cache
 
     def _node(self, name):
@@ -763,7 +763,7 @@ class ExecutionNodes:
 
     def _wait_job(self, target, job, timeout_s, cancel_event=None):
         if job['status'] not in ('starting','running'):
-            return job if job['status']=='unknown' else self.get_job(target['name'],job['job_id'])
+            return job if job['status'] in ('unknown', 'failed') else self.get_job(target['name'],job['job_id'])
         _, directory, _, _ = self._job_paths(target, job['job_id'])
         deadline = time.monotonic() + timeout_s
         try:
@@ -848,11 +848,14 @@ class ExecutionNodes:
 
     def doctor(self, probe=False):
         entry = ROOT/'node_tool.py'
-        result = {'config_exists': self.config.is_file(), 'config_path': str(self.config),
-                  'mode': 'cli', 'cli_ready': self.config.is_file() and entry.is_file(),
-                  'entry_point_exists': entry.is_file(), 'nodes': self.list_nodes(),
+        config_exists = self.config.is_file()
+        nodes = (self.list_nodes() if config_exists else
+                 {'default_node': None, 'nodes': [], 'availability': 'missing config; copy nodes.example.toml to nodes.local.toml'})
+        result = {'config_exists': config_exists, 'config_path': str(self.config),
+                  'mode': 'cli', 'cli_ready': config_exists and entry.is_file(),
+                  'entry_point_exists': entry.is_file(), 'nodes': nodes,
                   'interpreter': sys.executable, 'invocation_cwd': str(Path.cwd()), 'cli_path': str(entry)}
-        if probe:
+        if probe and config_exists:
             paths={n['name']:[str(Path.cwd())]for n in result['nodes']['nodes']if n['transport']=='local'}
             result['live'] = self.probe_nodes(paths=paths)
         return result

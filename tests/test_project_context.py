@@ -136,6 +136,11 @@ local="."
         self.profile.write_bytes(b'\xef\xbb\xbf'+self.profile.read_bytes())
         self.assertEqual(self.context().cwd(),'/srv/project')
 
+    def test_utf8_bom_registry_from_windows_powershell_is_supported(self):
+        self.api.config.write_bytes(b'\xef\xbb\xbf'+self.api.config.read_bytes())
+        self.api._registry_cache = None
+        self.assertEqual(self.api._node('local')['name'], 'local')
+
     def test_empty_explicit_project_cannot_fall_back_to_nearest(self):
         with self.assertRaisesRegex(ValueError,'nonempty'):
             ProjectContext(self.api,'',caller=self.root)
@@ -284,9 +289,25 @@ local="."
         self.assertEqual(context.cwd('local'), str(self.sub))
 
     def test_bad_cwd_is_a_pre_dispatch_failure(self):
-        result = self.api.start_job('local', argv=[sys.executable, '-c', 'print("must not execute")'], cwd=str(self.root/'absent'))
+        absent = str(self.root / 'absent')
+        result = self.api.start_job('local', argv=[sys.executable, '-c', 'print("must not execute")'], cwd=absent)
         self.assertEqual(result['status'], 'failed')
         self.assertEqual(result['phase'], 'preparation')
+        run_result = self.api.run_program('local', argv=[sys.executable, '-c', 'print("must not execute")'], cwd=absent)
+        self.assertEqual(run_result['status'], 'failed')
+        self.assertEqual(run_result['phase'], 'preparation')
+        self.assertEqual(run_result['error_type'], 'FileNotFoundError')
+        self.assertIn('absent', run_result['message'])
+
+    def test_doctor_reports_missing_config_without_crashing(self):
+        missing = ExecutionNodes(self.root / 'missing.toml')
+        for probe in (False, True):
+            report = missing.doctor(probe=probe)
+            self.assertFalse(report['config_exists'])
+            self.assertFalse(report['cli_ready'])
+            self.assertEqual(report['nodes']['nodes'], [])
+            self.assertIn('nodes.example.toml', report['nodes']['availability'])
+            self.assertEqual(result_exit_code(report), 1)
 
     def test_job_owner_overrides_project_default(self):
         job_id='b'*32

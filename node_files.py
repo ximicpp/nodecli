@@ -63,8 +63,10 @@ class SFTPFiles:
     def mkdir(self, path, mode): return self.sftp.mkdir(self._path(path), mode=mode)
 
     def temporary(self, destination):
-        parent, name = posixpath.split(destination)
-        return posixpath.join(parent, '.' + name + '.execution-' + uuid.uuid4().hex + '.tmp')
+        normalized = destination.replace('\\', '/') if self.windows else destination
+        parent = posixpath.dirname(normalized)
+        # Keep staging paths short even when the final filename is long.
+        return posixpath.join(parent, '.execution-' + uuid.uuid4().hex + '.tmp')
 
     def publish(self, temporary, destination, overwrite):
         if overwrite:

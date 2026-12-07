@@ -1,5 +1,6 @@
 """The installed launcher must enter native mode and preserve argv on every OS."""
 
+import builtins
 import json
 import os
 from pathlib import Path
@@ -8,8 +9,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import venv
 
+import install_nodecli
 from node_files import LocalFiles, atomic_write
 
 
@@ -59,3 +62,15 @@ class LauncherInstallerTests(unittest.TestCase):
             destination = parent / ('x' * (239 - len(str(parent))))
             atomic_write(LocalFiles(), str(destination), [b'check'])
             self.assertEqual(destination.read_bytes(), b'check')
+
+    def test_windows_launcher_reports_actionable_error_without_script_maker(self):
+        real_import = builtins.__import__
+
+        def missing_script_maker(name, *args, **kwargs):
+            if name in ('distlib.scripts', 'pip._vendor.distlib.scripts'):
+                raise ModuleNotFoundError(name)
+            return real_import(name, *args, **kwargs)
+
+        with patch('builtins.__import__', side_effect=missing_script_maker):
+            with self.assertRaisesRegex(RuntimeError, r'python -m venv \.venv.*distlib'):
+                install_nodecli.launcher_payload(Path('python.exe'), Path('.'), windows=True)
