@@ -120,6 +120,19 @@ def windows_absolute(path):
     return False
 
 
+def _read_utf8_page(stream, offset, max_bytes):
+    stream.seek(offset)
+    # UTF-8 uses at most four bytes per character. Finish the last
+    # character and keep one lookahead byte for has_more, even for
+    # max_bytes=1. Offsets always count the bytes actually returned.
+    data = stream.read(max_bytes + 4)
+    end = min(max_bytes, len(data))
+    while end < min(max_bytes + 3, len(data)) and (data[end] & 0xC0) == 0x80:
+        end += 1
+    chunk = data[:end]
+    return chunk.decode("utf-8", errors="replace"), len(chunk), offset + len(chunk), len(data) > end
+
+
 def _shell_command(node, command, cwd, env):
     for name in env:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -129,6 +142,7 @@ def _shell_command(node, command, cwd, env):
         lines = [
             "$ErrorActionPreference = 'Stop'",
             "$ProgressPreference = 'SilentlyContinue'",
+            "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)",
             "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
             "$OutputEncoding = [Console]::OutputEncoding",
             "Set-Location -LiteralPath " + _ps_quote(cwd),
@@ -339,27 +353,32 @@ class ExecutionNodes:
                   "phase": "not_started", "retryable": False}
         if target["transport"] == "local":
             # Spool output to disk so a verbose command cannot exhaust server memory.
-            with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-                process = subprocess.Popen(argv, cwd=directory, stdin=subprocess.PIPE, stdout=out, stderr=err,
-                    env=dict(os.environ, **(env or {})), start_new_session=os.name != "nt",
-                    creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0)
-                result['phase'] = 'dispatched'
-                try:
-                    process.communicate(input=input_bytes, timeout=timeout_s)
-                except subprocess.TimeoutExpired:
-                    result.update(status="timed_out", timed_out=True)
-                    if os.name == "nt":
-                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-                    else:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    process.communicate(timeout=5)
-                result["exit_code"] = process.returncode
-                streams = []
-                for source in (out, err):
-                    source.seek(0)
-                    data = source.read(OUTPUT_LIMIT + 1)
-                    result["truncated"] |= len(data) > OUTPUT_LIMIT
-                    streams.append(data[:OUTPUT_LIMIT])
+            streams = [b"", b""]
+            try:
+                with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+                    process = subprocess.Popen(argv, cwd=directory, stdin=subprocess.PIPE, stdout=out, stderr=err,
+                        env=dict(os.environ, **(env or {})), start_new_session=os.name != "nt",
+                        creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0)
+                    result['phase'] = 'dispatched'
+                    try:
+                        process.communicate(input=input_bytes, timeout=timeout_s)
+                    except subprocess.TimeoutExpired:
+                        result.update(status="timed_out", timed_out=True)
+                        if os.name == "nt":
+                            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                        else:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        process.communicate(timeout=5)
+                    result["exit_code"] = process.returncode
+                    streams = []
+                    for source in (out, err):
+                        source.seek(0)
+                        data = source.read(OUTPUT_LIMIT + 1)
+                        result["truncated"] |= len(data) > OUTPUT_LIMIT
+                        streams.append(data[:OUTPUT_LIMIT])
+            except OSError as exc:
+                result.update(status="unknown" if result["phase"] == "dispatched" else "failed",
+                              error_type=type(exc).__name__, message=str(exc), retryable=False)
         else:
             streams = [bytearray(), bytearray()]
             channel = None
@@ -440,17 +459,9 @@ class ExecutionNodes:
         target = self._node(node)
         actual = self._path(target, path)
         with self._file(target, actual, "rb") as source:
-            source.seek(offset)
-            # UTF-8 uses at most four bytes per character. Finish the last
-            # character and keep one lookahead byte for has_more, even for
-            # max_bytes=1. Offsets always count the bytes actually returned.
-            data = source.read(max_bytes + 4)
-        end = min(max_bytes, len(data))
-        while end < min(max_bytes + 3, len(data)) and (data[end] & 0xC0) == 0x80:
-            end += 1
-        chunk = data[:end]
-        return {"node": target["name"], "path": actual, "content": chunk.decode("utf-8", errors="replace"),
-                "bytes_read": len(chunk), "next_offset": offset + len(chunk), "has_more": len(data) > end}
+            content, bytes_read, next_offset, has_more = _read_utf8_page(source, offset, max_bytes)
+        return {"node": target["name"], "path": actual, "content": content,
+                "bytes_read": bytes_read, "next_offset": next_offset, "has_more": has_more}
 
     def _read_instructions(self, node, candidates):
         """Read explicit project scopes in order, preferring a nonempty override."""
@@ -493,7 +504,8 @@ class ExecutionNodes:
         src, dst = self._path(source, source_path), self._path(destination, destination_path)
         same_endpoint = source['transport'] == destination['transport'] == 'local' or (
             source['transport'] == destination['transport'] == 'ssh' and
-            all(source.get(k) == destination.get(k) for k in ('host', 'port', 'username', 'jump_node', 'proxy_command')))
+            source.get('port', 22) == destination.get('port', 22) and
+            all(source.get(k) == destination.get(k) for k in ('host', 'username', 'jump_node', 'proxy_command')))
         if same_endpoint:
             if source['transport'] == 'local':
                 same = os.path.exists(dst) and os.path.samefile(src, dst)
@@ -679,7 +691,8 @@ class ExecutionNodes:
                 result = json.loads(response['stdout'])
                 result['node'] = target['name']
             else:
-                result = dict(initial, status='failed' if response.get('phase') == 'connecting' else 'unknown', phase=phase, retryable=False,
+                result = dict(initial, status='failed' if response.get('phase') in ('connecting', 'not_started') else 'unknown',
+                              phase=phase, retryable=False,
                               message='Job start acknowledgement unavailable; inspect job_id before retrying', control=response)
         except (OSError, EOFError, paramiko.SSHException, ValueError) as exc:
             result = dict(initial, status='failed' if phase == 'preparation' else 'unknown', phase=phase,
@@ -694,17 +707,19 @@ class ExecutionNodes:
         for name, offset in (('stdout', stdout_offset), ('stderr', stderr_offset)) if include_output else ():
             try:
                 with files.open(join(directory, name + '.log'), 'rb') as incoming:
-                    incoming.seek(offset)
-                    data = incoming.read(max_bytes + 1)
+                    text, _, next_offset, has_more = _read_utf8_page(incoming, offset, max_bytes)
             except OSError as exc:
                 if exc.errno != 2: raise
-                data = b''
-            result[name] = data[:max_bytes].decode('utf-8', errors='replace')
-            result[name + '_next_offset'] = offset + min(len(data), max_bytes)
-            result[name + '_has_more'] = len(data) > max_bytes
+                text, next_offset, has_more = '', offset, False
+            result[name] = text
+            result[name + '_next_offset'] = next_offset
+            result[name + '_has_more'] = has_more
+        logs_capped = any(result.get(n + '_bytes', 0) > 8*1024*1024 for n in ('stdout','stderr'))
+        truncated = logs_capped or any(
+            result.get(n + '_has_more', result.get(n + '_bytes', 0) > max_bytes) or off > 0
+            for n, off in (('stdout', stdout_offset), ('stderr', stderr_offset)))
         result.update(node=node['name'], job_directory=directory,
-                      truncated=any(result.get(n + '_bytes', 0) > max_bytes for n in ('stdout','stderr')),
-                      logs_capped=any(result.get(n + '_bytes', 0) > 8*1024*1024 for n in ('stdout','stderr')))
+                      truncated=truncated, logs_capped=logs_capped)
         return result
 
     def get_job(self, node, job_id, stdout_offset=0, stderr_offset=0, max_bytes=OUTPUT_LIMIT):

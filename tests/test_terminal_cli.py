@@ -187,5 +187,14 @@ class TerminalCLITests(unittest.TestCase):
         self.assertEqual(call.call_args.args[1],'run_program')
         self.assertEqual(call.call_args.args[2]['argv'],['python','-V'])
 
+    def test_write_content_file_preserves_crlf_and_bom(self):
+        payload='\ufeffline1\r\nline2\r\n'
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'input.txt'
+            path.write_bytes(payload.encode('utf-8'))
+            _,_,_,call=self.run_cli(['write','--node','local','--path','out.txt','--content-file',str(path)],{'verified':True})
+        self.assertEqual(call.call_args.args[1],'write_file')
+        self.assertEqual(call.call_args.args[2]['content'],payload)
+
 
 if __name__=='__main__':unittest.main()

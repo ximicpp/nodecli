@@ -299,7 +299,11 @@ def main(argv=None, native=False):
         else: result = execute('start_job',dict(common,command=args.command,request_id=args.request_id))
     elif args.action == 'read': result = execute('read_file',dict(node=args.node,path=args.path,cwd=args.cwd,offset=args.offset,max_bytes=args.max_bytes))
     elif args.action == 'write':
-        content = sys.stdin.read() if args.stdin else Path(args.content_file).read_text(encoding='utf-8-sig') if args.content_file else args.content
+        if args.content_file:
+            with Path(args.content_file).open('r', encoding='utf-8', newline='') as source:
+                content = source.read()
+        else:
+            content = sys.stdin.read() if args.stdin else args.content
         result = execute('write_file',dict(node=args.node,path=args.path,cwd=args.cwd,content=content,overwrite=args.overwrite))
     elif args.action == 'copy': result = execute('transfer_file',dict(source_node=args.source_node,source_path=args.source,
         destination_node=args.destination_node,destination_path=args.destination,overwrite=args.overwrite,expected_sha256=args.expected_sha256))
@@ -317,7 +321,7 @@ def main(argv=None, native=False):
 def entrypoint(native=False):
     sys.stdout.reconfigure(encoding="utf-8", newline='')
     sys.stderr.reconfigure(encoding='utf-8', newline='')
-    sys.stdin.reconfigure(encoding='utf-8')
+    sys.stdin.reconfigure(encoding='utf-8', newline='')
     try:
         return main(native=native)
     except KeyboardInterrupt:

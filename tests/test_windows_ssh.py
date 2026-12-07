@@ -108,3 +108,11 @@ pending_setup = true
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertEqual(result.stderr.strip(), b"stderr")
         self.assertEqual(json.loads(result.stdout), [arguments, str(self.root), "环境", data.hex()])
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
+    def test_powershell_shell_command_reads_utf8_stdin(self):
+        payload = "你好PowerShell\r\n第二行"
+        result = self.api.run_command("local", "[Console]::In.ReadToEnd()", cwd=str(self.root), stdin=payload)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["exit_code"], 0, result)
+        self.assertEqual(result["stdout"].strip(), payload)

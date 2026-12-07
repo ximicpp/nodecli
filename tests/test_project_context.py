@@ -395,6 +395,50 @@ local="."
             clients=list(pool.map(read,range(2)))
         self.assertIsNot(clients[0],clients[1])
 
+    def test_probe_local_with_missing_python_reports_unreachable(self):
+        config = self.root / 'broken_local.toml'
+        config.write_text('''[nodes.local]
+transport="local"
+platform="windows"
+shell="powershell"
+cwd="."
+programs={python="nonexistent_python_binary_xyz"}
+''', encoding='utf-8')
+        api = ExecutionNodes(config)
+        report = api.probe_nodes(['local'])
+        node = report['nodes'][0]
+        self.assertEqual(node['node'], 'local')
+        self.assertFalse(node['reachable'])
+        self.assertEqual(node['error']['status'], 'failed')
+        self.assertEqual(node['error']['phase'], 'not_started')
+        self.assertEqual(node['error']['error_type'], 'FileNotFoundError')
+        self.assertEqual(result_exit_code(report), 1)
+
+    def test_transfer_file_treats_omitted_and_default_ssh_port_as_same_endpoint(self):
+        config = self.root / 'same_host.toml'
+        config.write_text('''[nodes.a]
+transport="ssh"
+platform="linux"
+shell="posix"
+host="example.invalid"
+port=22
+username="dev"
+cwd="/srv"
+[nodes.b]
+transport="ssh"
+platform="linux"
+shell="posix"
+host="example.invalid"
+username="dev"
+cwd="/srv"
+''', encoding='utf-8')
+        api = ExecutionNodes(config)
+        same_check = {'status': 'completed', 'exit_code': 0, 'stdout': 'true\n'}
+        with patch.object(api, '_execute_argv', return_value=same_check) as check:
+            with self.assertRaisesRegex(ValueError, 'same file'):
+                api.transfer_file('a', '/srv/file.txt', 'b', '/srv/file.txt', overwrite=True)
+        check.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

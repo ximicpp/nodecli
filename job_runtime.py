@@ -73,18 +73,22 @@ def replace_atomic(source, destination):
 
 def save(path, value):
     temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
-    with open(temporary, 'x', encoding='utf-8') as output:
-        if os.name != 'nt': os.chmod(temporary, 0o600)
-        json.dump(value, output, ensure_ascii=False)
-    deadline = time.monotonic() + 1
-    while True:
-        try:
-            replace_atomic(temporary, path)
-            break
-        except PermissionError as exc:
-            # Bounded handling of known transient Windows sharing/scanner locks.
-            if os.name != 'nt' or getattr(exc,'winerror',None) not in (5,32,33) or time.monotonic() >= deadline: raise
-            time.sleep(.01)
+    try:
+        with open(temporary, 'x', encoding='utf-8') as output:
+            if os.name != 'nt': os.chmod(temporary, 0o600)
+            json.dump(value, output, ensure_ascii=False)
+        deadline = time.monotonic() + 1
+        while True:
+            try:
+                replace_atomic(temporary, path)
+                break
+            except PermissionError as exc:
+                # Bounded handling of known transient Windows sharing/scanner locks.
+                if os.name != 'nt' or getattr(exc,'winerror',None) not in (5,32,33) or time.monotonic() >= deadline: raise
+                time.sleep(.01)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def state(directory):
@@ -105,21 +109,32 @@ def group_has_live_processes(group):
                for parts in (line.split()for line in output.splitlines()) if len(parts)>=2)
 
 
+def _read_utf8_page(stream, offset, max_bytes):
+    stream.seek(offset)
+    data = stream.read(max_bytes + 4)
+    end = min(max_bytes, len(data))
+    while end < min(max_bytes + 3, len(data)) and (data[end] & 0xC0) == 0x80:
+        end += 1
+    chunk = data[:end]
+    return chunk.decode('utf-8', errors='replace'), offset + len(chunk), len(data) > end
+
+
 def status(directory, stdout_offset=0, stderr_offset=0, max_bytes=OUTPUT_LIMIT):
     result = state(directory)
     for name, offset in (('stdout', stdout_offset), ('stderr', stderr_offset)):
         path = directory / (name + '.log')
         try:
             with open(path, 'rb') as source:
-                source.seek(offset)
-                data = source.read(max_bytes + 1)
+                text, next_offset, has_more = _read_utf8_page(source, offset, max_bytes)
         except FileNotFoundError:
-            data = b''
-        result[name] = data[:max_bytes].decode('utf-8', errors='replace')
-        result[name + '_next_offset'] = offset + min(len(data), max_bytes)
-        result[name + '_has_more'] = len(data) > max_bytes
-    result['truncated'] = any(result.get(n + '_bytes', 0) > max_bytes for n in ('stdout', 'stderr'))
+            text, next_offset, has_more = '', offset, False
+        result[name] = text
+        result[name + '_next_offset'] = next_offset
+        result[name + '_has_more'] = has_more
     result['logs_capped'] = any(result.get(n + '_bytes', 0) > LOG_LIMIT for n in ('stdout', 'stderr'))
+    result['truncated'] = result['logs_capped'] or any(
+        result.get(n + '_has_more', False) or off > 0
+        for n, off in (('stdout', stdout_offset), ('stderr', stderr_offset)))
     return result
 
 

@@ -2,11 +2,15 @@
 
 from contextlib import contextmanager
 from io import BytesIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from execution_nodes import ExecutionNodes
+import job_runtime
+from node_files import LocalFiles
 
 
 class UTF8PaginationTests(unittest.TestCase):
@@ -90,6 +94,58 @@ class UTF8PaginationTests(unittest.TestCase):
         self.assertEqual(value['bytes_read'], 4)
         self.assertEqual(value['next_offset'], 4)
         self.assertTrue(value['has_more'])
+
+    def test_job_log_pagination_preserves_utf8_across_boundaries(self):
+        text = '你好世界测试中文😀\r\n尾'
+        payload = text.encode('utf-8')
+        with TemporaryDirectory() as directory:
+            job_dir = Path(directory)
+            (job_dir / 'state.json').write_text(
+                json.dumps({'job_id': 'a' * 32, 'status': 'completed', 'exit_code': 0,
+                            'stdout_bytes': len(payload), 'stderr_bytes': 0}),
+                encoding='utf-8',
+            )
+            (job_dir / 'stdout.log').write_bytes(payload)
+            node = self.api._node('local')
+            for limit in (1, 5):
+                for reader in (
+                    lambda off, lim: self.api._read_job(LocalFiles(), node, str(job_dir), stdout_offset=off, max_bytes=lim),
+                    lambda off, lim: job_runtime.status(job_dir, stdout_offset=off, max_bytes=lim),
+                ):
+                    offset, parts = 0, []
+                    while True:
+                        page = reader(offset, limit)
+                        self.assertNotIn('\ufffd', page['stdout'])
+                        parts.append(page['stdout'])
+                        if not page['stdout_has_more']:
+                            break
+                        self.assertGreater(page['stdout_next_offset'], offset)
+                        offset = page['stdout_next_offset']
+                    self.assertEqual(''.join(parts), text)
+                    self.assertEqual(page['stdout_next_offset'], len(payload))
+
+            short = '你好'.encode('utf-8')
+            (job_dir / 'state.json').write_text(
+                json.dumps({'job_id': 'a' * 32, 'status': 'completed', 'exit_code': 0,
+                            'stdout_bytes': len(short), 'stderr_bytes': 0}),
+                encoding='utf-8',
+            )
+            (job_dir / 'stdout.log').write_bytes(short)
+            for page in (
+                self.api._read_job(LocalFiles(), node, str(job_dir), stdout_offset=0, max_bytes=5),
+                job_runtime.status(job_dir, stdout_offset=0, max_bytes=5),
+            ):
+                self.assertEqual(page['stdout'], '你好')
+                self.assertFalse(page['stdout_has_more'])
+                self.assertFalse(page['truncated'])
+
+    def test_save_cleans_up_temp_file_on_failure(self):
+        with TemporaryDirectory() as directory:
+            target = Path(directory) / 'state.json'
+            with patch.object(job_runtime, 'replace_atomic', side_effect=OSError('disk full')):
+                with self.assertRaises(OSError):
+                    job_runtime.save(target, {'status': 'running'})
+            self.assertEqual(list(Path(directory).iterdir()), [])
 
 
 if __name__ == '__main__':
