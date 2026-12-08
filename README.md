@@ -23,9 +23,9 @@ nodecli --node mac-node git status
 
 Once set up, just tell your local coding LLM which machines to use—no SSH commands or remote paths needed:
 
-- `"Run the tests on Linux and Mac, and summarize any platform-specific failures."`
-- `"Split this workload into subtasks, dispatch them across Linux, Mac, and Windows in parallel, and gather the results."`
-- `"Check the logs on Linux, fix the failing test, and re-run it there."`
+- `"Run the tests on Linux and Mac."`
+- `"Split these tasks across the other nodes and run them in parallel."`
+- `"Check the logs on Linux and fix the error."`
 
 ---
 
@@ -50,6 +50,6 @@ nodecli --node mac-node git status
 
 配置完成后，直接在本地像平常一样对编码 LLM 说话即可，无需写 SSH 命令或远端路径：
 
-- 「在 Linux 和 Mac 上进行测试，汇总各平台的报错差异。」
-- 「把这批任务拆成子任务，分别发到 Linux、Mac 和 Windows 上并行执行，最后汇总结果。」
-- 「在 Linux 上排查日志并修复失败的用例，修完后在远端重跑验证。」
+- 「在 Linux 和 Mac 上跑下测试。」
+- 「把这些任务拆开，分到其他节点上一起跑。」
+- 「看下 Linux 上的日志，把报错修好。」
